@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BONUS RADAR MULTI ACCOUNT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#10131c;color:white;font-family:Arial}
+header{display:flex;justify-content:space-between;margin-bottom:25px}
+.logo{font-size:21px;font-weight:bold;color:#91a5ff}
+.card{background:#1b2130;border:1px solid #30394d;border-radius:14px;padding:16px;margin:12px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.value{font-size:23px;font-weight:bold;margin-top:8px}
+.muted{color:#9ba6bb;font-size:12px}
+h3{font-size:16px}
+input,select{width:100%;padding:12px;margin:6px 0;background:#101722;color:white;border:1px solid #3c465d;border-radius:9px}
+button{padding:12px;border:0;border-radius:9px;background:#536dfe;color:white;font-weight:bold;cursor:pointer}
+.secondary{background:#30394d}
+.actions{display:flex;gap:8px;margin-top:10px}
+.actions button{flex:1}
+.progress{height:8px;background:#343c4d;border-radius:10px;overflow:hidden;margin:12px 0}
+.bar{height:100%;background:#55d69e}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">BONUS RADAR</div>
+<div class="muted">● LOCAL MODE</div>
+</header>
+
+<h3>Общая статистика</h3>
+<div class="grid">
+<div class="card">
+<div class="muted">Начислено</div>
+<div class="value" id="totalBonus">0 ₽</div>
+</div>
+<div class="card">
+<div class="muted">Осталось отыграть</div>
+<div class="value" id="totalLeft">0 ₽</div>
+</div>
+</div>
+
+<h3>Мои аккаунты</h3>
+<div id="accounts"></div>
+
+<div class="card">
+<h3>Добавить аккаунт</h3>
+<input id="accountName" placeholder="Название аккаунта или метка">
+<button onclick="addAccount()">Добавить аккаунт</button>
+</div>
+
+<div class="card">
+<h3>Добавить промокод / бонус</h3>
+<select id="bonusAccount"></select>
+<input id="promo" placeholder="Промокод">
+<input id="amount" type="number" min="0" placeholder="Начислено, ₽">
+<input id="required" type="number" min="0" placeholder="Требуемый отыгрыш, ₽">
+<input id="done" type="number" min="0" placeholder="Уже отыграно, ₽">
+<input id="expiry" type="date">
+<button onclick="addBonus()">Сохранить бонус</button>
+</div>
+
+<h3>История бонусов</h3>
+<div id="bonuses"></div>
+
+<script>
+const KEY="bonus_radar_v2";
+let data=JSON.parse(localStorage.getItem(KEY)||'{"accounts":[],"bonuses":[]}');
+
+function save(){
+ localStorage.setItem(KEY,JSON.stringify(data));
+ render();
+}
+
+function money(n){
+ return Number(n).toLocaleString("ru-RU")+" ₽";
+}
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function addAccount(){
+ const name=document.getElementById("accountName").value.trim();
+ if(!name){alert("Введи название аккаунта");return}
+ data.accounts.push({id:Date.now(),name});
+ document.getElementById("accountName").value="";
+ save();
+}
+
+function addBonus(){
+ const accountId=Number(document.getElementById("bonusAccount").value);
+ const amount=Number(document.getElementById("amount").value);
+ const required=Number(document.getElementById("required").value);
+ const done=Number(document.getElementById("done").value);
+ const promo=document.getElementById("promo").value.trim();
+ const expiry=document.getElementById("expiry").value;
+
+ if(!accountId){alert("Сначала добавь аккаунт");return}
+ if(![amount,required,done].every(Number.isFinite)||
+ amount<0||required<0||done<0||done>required){
+ alert("Проверь суммы");return
+ }
+
+ data.bonuses.push({
+ id:Date.now(),accountId,promo,amount,required,done,expiry,
+ status:"Ожидает подтверждения"
+ });
+
+ ["promo","amount","required","done","expiry"].forEach(id=>{
+ document.getElementById(id).value="";
+ });
+ save();
+}
+
+function updateDone(id){
+ const b=data.bonuses.find(x=>x.id===id);
+ const value=prompt("Сколько уже отыграно, ₽",b.done);
+ if(value===null)return;
+ const n=Number(value);
+ if(!Number.isFinite(n)||n<0||n>b.required){
+ alert("Некорректная сумма");return
+ }
+ b.done=n;
+ save();
+}
+
+function confirmCredit(id){
+ const b=data.bonuses.find(x=>x.id===id);
+ b.status="Начисление подтверждено пользователем";
+ save();
+}
+
+function copyPromo(id){
+ const b=data.bonuses.find(x=>x.id===id);
+ if(!b.promo){alert("Промокод не указан");return}
+ if(navigator.clipboard&&navigator.clipboard.writeText){
+ navigator.clipboard.writeText(b.promo)
+ .then(()=>alert("Промокод скопирован"))
+ .catch(()=>alert("Не удалось скопировать. Код: "+b.promo));
+ }else{
+ alert("Промокод: "+b.promo);
+ }
+}
+
+function removeBonus(id){
+ if(confirm("Удалить запись?")){
+ data.bonuses=data.bonuses.filter(x=>x.id!==id);
+ save();
+ }
+}
+
+function removeAccount(id){
+ if(!confirm("Удалить аккаунт и его записи?"))return;
+ data.accounts=data.accounts.filter(a=>a.id!==id);
+ data.bonuses=data.bonuses.filter(b=>b.accountId!==id);
+ save();
+}
+
+function render(){
+ const totalBonus=data.bonuses.reduce((s,b)=>s+b.amount,0);
+ const totalLeft=data.bonuses.reduce((s,b)=>s+Math.max(0,b.required-b.done),0);
+
+ document.getElementById("totalBonus").textContent=money(totalBonus);
+ document.getElementById("totalLeft").textContent=money(totalLeft);
+
+ document.getElementById("bonusAccount").innerHTML=
+ '<option value="">Выбери аккаунт</option>'+
+ data.accounts.map(a=>`<option value="${a.id}">${escapeHTML(a.name)}</option>`).join("");
+
+ document.getElementById("accounts").innerHTML=data.accounts.map(a=>{
+ const list=data.bonuses.filter(b=>b.accountId===a.id);
+ const bonus=list.reduce((s,b)=>s+b.amount,0);
+ const left=list.reduce((s,b)=>s+Math.max(0,b.required-b.done),0);
+ return `<div class="card">
+ <b>${escapeHTML(a.name)}</b>
+ <p class="muted">Начислено: ${money(bonus)}</p>
+ <p class="muted">Осталось отыграть: ${money(left)}</p>
+ <button class="secondary" onclick="removeAccount(${a.id})">Удалить аккаунт</button>
+ </div>`;
+ }).join("");
+
+ document.getElementById("bonuses").innerHTML=data.bonuses.map(b=>{
+ const a=data.accounts.find(x=>x.id===b.accountId);
+ const percent=b.required>0?Math.min(100,b.done/b.required*100):0;
+ return `<div class="card">
+ <b>${escapeHTML(a?a.name:"Удалённый аккаунт")}</b>
+ <p>Промокод: <b>${escapeHTML(b.promo||"Не указан")}</b></p>
+ <p class="muted">Начислено: ${money(b.amount)}</p>
+ <p class="muted">Отыгрыш: ${money(b.done)} / ${money(b.required)}</p>
+ <div class="progress"><div class="bar" style="width:${percent}%"></div></div>
+ <p class="muted">Осталось: ${money(Math.max(0,b.required-b.done))}</p>
+ <p class="muted">Срок: ${escapeHTML(b.expiry||"Не указан")}</p>
+ <p class="muted">Статус: ${escapeHTML(b.status)}</p>
+ <div class="actions">
+ <button onclick="copyPromo(${b.id})">Копировать код</button>
+ <button class="secondary" onclick="confirmCredit(${b.id})">Подтвердить</button>
+ </div>
+ <div class="actions">
+ <button class="secondary" onclick="updateDone(${b.id})">Обновить отыгрыш</button>
+ <button class="secondary" onclick="removeBonus(${b.id})">Удалить</button>
+ </div>
+ </div>`;
+ }).join("");
+}
+render();
+</script>
+</body>
+</html>
